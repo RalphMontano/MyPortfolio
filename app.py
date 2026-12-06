@@ -1,11 +1,10 @@
 import os
-import smtplib
 import uuid
 
 import qrcode
+import resend
 
 from urllib.parse import urlparse
-from email.message import EmailMessage
 from flask import Flask, render_template, request, redirect, url_for, flash
 from dotenv import load_dotenv
 
@@ -30,7 +29,7 @@ def home():
     return render_template("index.html")
 
 
-# Contact Form
+# Contact Form - Resend Email API
 @app.route("/send-message", methods=["POST"])
 def send_message():
 
@@ -47,24 +46,26 @@ def send_message():
         flash("Please enter a valid email address.", "error")
         return redirect(url_for("home") + "#contact")
 
-    mail_username = os.getenv("MAIL_USERNAME")
-    mail_password = os.getenv("MAIL_PASSWORD")
+    resend_api_key = os.getenv("RESEND_API_KEY")
+    contact_email = os.getenv("CONTACT_EMAIL")
 
-    if not mail_username or not mail_password:
+    if not resend_api_key or not contact_email:
+        app.logger.error("Resend email service is not configured.")
         flash(
             "Email service is not configured. Please try again later.",
             "error"
         )
         return redirect(url_for("home") + "#contact")
 
-    email_message = EmailMessage()
-    email_message["Subject"] = f"Portfolio Contact: {subject}"
-    email_message["From"] = mail_username
-    email_message["To"] = mail_username
-    email_message["Reply-To"] = email
+    try:
+        resend.api_key = resend_api_key
 
-    email_message.set_content(
-        f"""
+        resend.Emails.send({
+            "from": "Portfolio Contact <onboarding@resend.dev>",
+            "to": [contact_email],
+            "subject": f"Portfolio Contact: {subject}",
+            "reply_to": email,
+            "text": f"""
 You received a new message through your portfolio website.
 
 Name: {name}
@@ -74,25 +75,16 @@ Subject: {subject}
 Message:
 {message}
 """
-    )
-
-    try:
-        with smtplib.SMTP_SSL(
-            "smtp.gmail.com",
-            465,
-            timeout=20
-        ) as smtp:
-            smtp.login(mail_username, mail_password)
-            smtp.send_message(email_message)
+        })
 
         flash(
             "Your message has been sent successfully. Thank you!",
             "success"
         )
 
-    except (smtplib.SMTPException, OSError):
+    except Exception:
         app.logger.exception(
-            "Unable to send portfolio contact email."
+            "Unable to send portfolio contact email through Resend."
         )
         flash(
             "Sorry, your message could not be sent right now. "
